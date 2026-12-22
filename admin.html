@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Skivri Vintage ადმინი</title>
+<style>
+:root{--ground:#0e1e21;--panel:#142a2e;--line:#2b4246;--brass:#c9a24e;--paper:#efe6d2;--muted:#9fb0ad;color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--ground);color:var(--paper);font:400 16px/1.6 "Noto Sans Georgian","Noto Sans",system-ui,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:20px 16px 80px}
+h1,h2{font-family:"Noto Serif Georgian",Georgia,serif;font-weight:400;margin:0 0 12px}
+h1{font-size:28px}h2{font-size:22px;margin-top:32px}
+a{color:var(--brass)}
+.box{background:var(--panel);border:1px solid var(--line);padding:18px;display:grid;gap:12px}
+label{display:grid;gap:6px;font-size:13px;color:var(--muted)}
+input,textarea,select{font:inherit;background:var(--ground);color:var(--paper);border:1px solid var(--line);padding:12px 14px;width:100%;border-radius:0}
+input:focus,textarea:focus,select:focus{outline:none;border-color:var(--brass)}
+textarea{min-height:110px;resize:vertical}
+button{font-weight:500;font-size:14px;font-family:inherit;border:1px solid var(--brass);background:none;color:var(--brass);padding:11px 20px;cursor:pointer}
+button.solid{background:var(--brass);color:var(--ground)}
+button:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.status{min-height:1.4em;color:var(--brass);font-size:14px}
+.status.err{color:#e9a08f}
+.muted{color:var(--muted);font-size:14px}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap}
+.th{position:relative;width:72px;height:72px;border:1px solid var(--line)}
+.th img{width:100%;height:100%;object-fit:cover;display:block}
+.th button{position:absolute;top:-8px;right:-8px;width:24px;height:24px;border-radius:50%;padding:0;background:var(--ground);color:var(--paper);line-height:1}
+.item{display:grid;grid-template-columns:64px 1fr;gap:12px;align-items:center;border:1px solid var(--line);background:var(--panel);padding:10px}
+.item img{width:64px;height:64px;object-fit:cover;background:#0b1719}
+.item .noimg{width:64px;height:64px;background:#0b1719}
+.item b{font-weight:500}
+.item .acts{grid-column:1/-1;display:flex;gap:10px;flex-wrap:wrap}
+.item .acts button{padding:7px 14px;font-size:13px}
+.list{display:grid;gap:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Skivri Vintage: ადმინი</h1>
+  <p class="muted"><a href="index.html">← საიტზე დაბრუნება</a></p>
+
+  <div class="box" id="tokenBox">
+    <h2 style="margin:0">შესვლა</h2>
+    <p class="muted" style="margin:0">ჩაწერეთ GitHub-ის გასაღები (token). ის ინახება მხოლოდ ამ ბრაუზერში და არსად იგზავნება, გარდა GitHub-ისა.</p>
+    <label for="tok">გასაღები<input id="tok" type="password" autocomplete="off" placeholder="github_pat_..."></label>
+    <div class="row"><button class="solid" id="tokSave" type="button">შენახვა</button></div>
+    <div class="status" id="tokStatus"></div>
+  </div>
+
+  <div id="app" hidden>
+    <h2 id="formTitle">ახალი ნივთი</h2>
+    <div class="box">
+      <label for="cat">კატეგორია<select id="cat"></select></label>
+      <label for="files">ფოტოები (მაქს. 4)<input id="files" type="file" accept="image/*" multiple></label>
+      <div class="thumbs" id="thumbs"></div>
+      <label for="title">სახელწოდება<input id="title"></label>
+      <label for="desc">აღწერა<textarea id="desc"></textarea></label>
+      <label for="price">ფასი (არასავალდებულო)<input id="price" placeholder="₾ 100"></label>
+      <div class="row">
+        <button class="solid" id="save" type="button">შენახვა</button>
+        <button id="cancel" type="button" hidden>გაუქმება</button>
+      </div>
+      <div class="status" id="status" role="status"></div>
+      <p class="muted" style="margin:0">შენახვის შემდეგ ნივთი საიტზე ერთ-ორ წუთში გამოჩნდება.</p>
+    </div>
+
+    <h2>ნივთები</h2>
+    <div class="list" id="list"></div>
+    <p class="row" style="margin-top:24px"><button id="logout" type="button">გასაღების წაშლა ამ ბრაუზერიდან</button></p>
+  </div>
+</div>
+
+<script>
+var OWNER='demetredb',REPO='skivri',BRANCH='main';
+var CATS={chest:'ზარდახშა',lamp:'ლამპარი',toys:'ფაიფურის სათამაშოები',cup:'ჭიქა',spoon:'კოვზი',knife:'დანა',fork:'ჩანგალი'};
+var $=function(i){return document.getElementById(i)};
+var TOKEN='';try{TOKEN=localStorage.getItem('skivri_token')||''}catch(e){}
+var BASE=location.origin+location.pathname.replace(/[^\/]*$/,'');
+var editing=null,keep=[],fresh=[],busy=false,CUR=[];
+
+function setStatus(t,err){var s=$('status');s.textContent=t||'';s.className='status'+(err?' err':'')}
+
+/* ---------- GitHub API ---------- */
+function api(method,path,body){
+  return fetch('https://api.github.com/repos/'+OWNER+'/'+REPO+'/contents/'+path+(method==='GET'?'?ref='+BRANCH+'&t='+Date.now():''),{
+    method:method,cache:'no-store',
+    headers:{'Authorization':'Bearer '+TOKEN,'Accept':'application/vnd.github+json','Content-Type':'application/json'},
+    body:body?JSON.stringify(body):undefined
+  }).then(function(r){
+    if(r.status===404&&method==='GET')return null;
+    return r.json().catch(function(){return {}}).then(function(j){if(!r.ok){var e=new Error(j.message||('HTTP '+r.status));e.status=r.status;throw e}return j})
+  });
+}
+function bytesToB64(bytes){var s='',n=0x8000;for(var i=0;i<bytes.length;i+=n)s+=String.fromCharCode.apply(null,bytes.subarray(i,i+n));return btoa(s)}
+function textToB64(t){return bytesToB64(new TextEncoder().encode(t))}
+function b64ToText(b){var bin=atob(b.replace(/\s/g,'')),u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new TextDecoder().decode(u)}
+function getFile(path){return api('GET',path)}
+function putFile(path,b64,msg,sha){var b={message:msg,content:b64,branch:BRANCH};if(sha)b.sha=sha;return api('PUT',path,b)}
+function putText(path,text,msg){return getFile(path).then(function(f){return putFile(path,textToB64(text),msg,f&&f.sha)})}
+function delFile(path,msg){return getFile(path).then(function(f){if(!f)return;return api('DELETE',path,{message:msg,sha:f.sha,branch:BRANCH})})}
+function readItems(){return getFile('items.json').then(function(f){if(!f)return [];try{var a=JSON.parse(b64ToText(f.content));return Array.isArray(a)?a:[]}catch(e){throw new Error('items.json ვერ წაიკითხა')}})}
+function writeItems(items){return putText('items.json',JSON.stringify(items,null,1)+'\n','Update items')}
+
+function esc(x){return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+function sharePage(it){
+  var img=BASE+((it.photos&&it.photos[0])||'photo.jpg'),d=it.desc||it.price||'Skivri Vintage',id=esc(it.id);
+  return '<!DOCTYPE html>\n<html lang="ka"><head><meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>'+esc(it.title)+' | Skivri Vintage</title>\n<meta property="og:type" content="website">\n<meta property="og:site_name" content="Skivri Vintage">\n<meta property="og:title" content="'+esc(it.title)+(it.price?' · '+esc(it.price):'')+'">\n<meta property="og:description" content="'+esc(d)+'">\n<meta property="og:image" content="'+esc(img)+'">\n<meta property="og:url" content="'+BASE+'items/'+id+'.html">\n<meta name="twitter:card" content="summary_large_image">\n<script>location.replace("../index.html#item-'+id+'")<\/script>\n</head><body><p><a href="../index.html#item-'+id+'">'+esc(it.title)+'</a></p></body></html>\n';
+}
+function shrink(file){return new Promise(function(res,rej){var u=URL.createObjectURL(file),im=new Image();
+  im.onload=function(){var k=Math.min(1,1600/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);
+    c.toBlob(function(b){if(!b)return rej(new Error('ფოტო ვერ დამუშავდა'));var r=new FileReader();r.onload=function(){res(r.result.split(',')[1])};r.onerror=function(){rej(new Error('ფოტო ვერ დამუშავდა'))};r.readAsDataURL(b)},'image/jpeg',.85)};
+  im.onerror=function(){rej(new Error('ფოტოს გახსნა ვერ მოხერხდა'))};im.src=u})}
+
+/* ---------- UI ---------- */
+function drawThumbs(){
+  var t=$('thumbs');t.innerHTML='';
+  keep.forEach(function(p,ix){var w=document.createElement('div');w.className='th';var im=document.createElement('img');im.src=p;im.alt='';var x=document.createElement('button');x.type='button';x.textContent='×';x.onclick=function(){keep.splice(ix,1);drawThumbs()};w.appendChild(im);w.appendChild(x);t.appendChild(w)});
+  fresh.forEach(function(f,ix){var w=document.createElement('div');w.className='th';var im=document.createElement('img');im.src=URL.createObjectURL(f);im.alt='';var x=document.createElement('button');x.type='button';x.textContent='×';x.onclick=function(){fresh.splice(ix,1);drawThumbs()};w.appendChild(im);w.appendChild(x);t.appendChild(w)});
+}
+$('files').onchange=function(){[].forEach.call($('files').files,function(f){if(keep.length+fresh.length<4)fresh.push(f)});$('files').value='';drawThumbs()};
+
+function resetForm(){editing=null;keep=[];fresh=[];$('title').value='';$('desc').value='';$('price').value='';$('formTitle').textContent='ახალი ნივთი';$('cancel').hidden=true;drawThumbs()}
+$('cancel').onclick=function(){resetForm();setStatus('')};
+
+function startEdit(it){
+  editing=it;keep=(it.photos||[]).slice();fresh=[];
+  $('cat').value=it.cat;$('title').value=it.title||'';$('desc').value=it.desc||'';$('price').value=it.price||'';
+  $('formTitle').textContent='ნივთის რედაქტირება';$('cancel').hidden=false;drawThumbs();setStatus('');window.scrollTo(0,0);
+}
+
+$('save').onclick=function(){
+  if(busy)return;
+  var title=$('title').value.trim();
+  if(!title){setStatus('ჩაწერეთ სახელწოდება.',true);return}
+  busy=true;$('save').disabled=true;setStatus('ინახება... ფოტოს ატვირთვას რამდენიმე წამი სჭირდება.');
+  var isEdit=!!editing,id=isEdit?editing.id:'i'+Date.now().toString(36);
+  var photos=keep.slice(),start=0;
+  if(isEdit){(editing.photos||[]).forEach(function(p){var m=p.match(/-(\d+)\.jpg$/);if(m)start=Math.max(start,+m[1])})}
+  var chain=Promise.resolve();
+  fresh.forEach(function(f,n){
+    chain=chain.then(function(){return shrink(f)}).then(function(b64){var path='photos/'+id+'-'+(start+n+1)+'.jpg';return putFile(path,b64,'Add photo').then(function(){photos.push(path)})});
+  });
+  chain.then(function(){return readItems()}).then(function(items){
+    var it={id:id,cat:$('cat').value,title:title,desc:$('desc').value.trim(),price:$('price').value.trim(),photos:photos,created:isEdit?(editing.created||Date.now()):Date.now()};
+    if(isEdit){var removed=(editing.photos||[]).filter(function(p){return photos.indexOf(p)<0});var ix=items.findIndex(function(x){return x.id===id});if(ix>=0)items[ix]=it;else items.push(it);
+      return writeItems(items).then(function(){return putText('items/'+id+'.html',sharePage(it),'Update item page')}).then(function(){return Promise.all(removed.map(function(p){return delFile(p,'Remove photo').catch(function(){})}))});}
+    items.push(it);
+    return writeItems(items).then(function(){return putText('items/'+id+'.html',sharePage(it),'Add item page')});
+  }).then(function(){
+    resetForm();setStatus('შენახულია. საიტზე ერთ-ორ წუთში გამოჩნდება.');return loadList();
+  }).catch(function(e){
+    setStatus(e.status===401||e.status===403?'გასაღები არასწორია ან უფლება არ აქვს. შეამოწმეთ გასაღები.':('ვერ შეინახა: '+e.message),true);
+  }).then(function(){busy=false;$('save').disabled=false});
+};
+
+function loadList(){
+  return readItems().then(function(items){
+    CUR=items.slice().sort(function(a,b){return (b.created||0)-(a.created||0)});
+    var l=$('list');l.innerHTML='';
+    if(!CUR.length){var p=document.createElement('p');p.className='muted';p.textContent='ნივთები ჯერ არ არის.';l.appendChild(p);return}
+    CUR.forEach(function(it){
+      var d=document.createElement('div');d.className='item';
+      if(it.photos&&it.photos[0]){var im=document.createElement('img');im.src=it.photos[0];im.alt='';d.appendChild(im)}else{var n=document.createElement('div');n.className='noimg';d.appendChild(n)}
+      var t=document.createElement('div');var b=document.createElement('b');b.textContent=it.title;t.appendChild(b);t.appendChild(document.createElement('br'));var s=document.createElement('span');s.className='muted';s.textContent=(CATS[it.cat]||it.cat)+(it.price?' · '+it.price:'');t.appendChild(s);d.appendChild(t);
+      var a=document.createElement('div');a.className='acts';
+      var e=document.createElement('button');e.type='button';e.textContent='რედაქტირება';e.onclick=function(){startEdit(it)};a.appendChild(e);
+      var x=document.createElement('button');x.type='button';x.textContent='წაშლა';
+      x.onclick=function(){
+        if(x.dataset.sure!=='1'){x.dataset.sure='1';x.textContent='დარწმუნებული ხართ?';return}
+        x.disabled=true;x.textContent='იშლება...';
+        readItems().then(function(items){return writeItems(items.filter(function(i){return i.id!==it.id}))}).then(function(){
+          return Promise.all([delFile('items/'+it.id+'.html','Remove item page')].concat((it.photos||[]).map(function(p){return delFile(p,'Remove photo')}))).catch(function(){});
+        }).then(loadList).catch(function(er){x.disabled=false;x.textContent='წაშლა';x.dataset.sure='';setStatus('ვერ წაიშალა: '+er.message,true)});
+      };a.appendChild(x);d.appendChild(a);l.appendChild(d);
+    });
+  }).catch(function(e){setStatus('ნივთების წაკითხვა ვერ მოხერხდა: '+e.message,true)});
+}
+
+function enter(){
+  $('tokenBox').hidden=true;$('app').hidden=false;
+  var s=$('cat');s.innerHTML='';Object.keys(CATS).forEach(function(k){var o=document.createElement('option');o.value=k;o.textContent=CATS[k];s.appendChild(o)});
+  loadList();
+}
+$('tokSave').onclick=function(){
+  var v=$('tok').value.trim();if(!v){$('tokStatus').textContent='ჩაწერეთ გასაღები.';return}
+  $('tokStatus').textContent='მოწმდება...';TOKEN=v;
+  getFile('items.json').then(function(){try{localStorage.setItem('skivri_token',v)}catch(e){}enter()}).catch(function(e){TOKEN='';$('tokStatus').textContent=e.status===401||e.status===403?'გასაღები არასწორია ან უფლება არ აქვს.':('შეცდომა: '+e.message)});
+};
+$('logout').onclick=function(){try{localStorage.removeItem('skivri_token')}catch(e){}TOKEN='';location.reload()};
+if(TOKEN)enter();
+</script>
+</body>
+</html>
